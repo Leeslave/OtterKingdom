@@ -11,7 +11,8 @@ using UnityEngine.UI;
 
 /// <summary>
 /// 타이틀 씬(Assets/Scenes/Title.unity)을 새로 만들고 Build Settings 맨 앞(앱 시작 씬)에 등록한다.
-/// - 배경 / 로고 / 해달 세 장은 같은 940×1672 캔버스에 그려진 레이어라서 겹쳐 놓기만 하면 맞는다.
+/// - 배경 / 로고 / 해달 세 장은 같은 1080×1920 캔버스에 그려진 레이어라서 겹쳐 놓기만 하면 맞는다.
+///   그림은 Tools/TitleArt/build.py가 게임 그림(광장 지도·성·리깅 해달)으로 다시 그린다.
 /// - 배경은 화면을 꽉 채우고(비율이 다르면 잘림), 로고·해달은 잘리지 않게 화면 안에 맞춘다.
 /// - 해달 아래 빈 곳에 "Touch To Start", 화면을 누르면 TitleScreen이 광장으로 넘긴다.
 /// 다시 실행하면 씬을 통째로 새로 만든다 (씬에서 손본 것은 사라짐).
@@ -28,10 +29,10 @@ public static class TitleSceneSetup
     private const string FontPath = "Assets/Fonts/Cafe24Ssurround-v2.0 SDF.asset";
 
     // 원본 그림 크기 (세 장 공통)
-    private const float ArtWidth = 940f;
-    private const float ArtHeight = 1672f;
+    private const float ArtWidth = 1080f;
+    private const float ArtHeight = 1920f;
 
-    // 해달 발끝이 그림 위에서 ~64%, 그 아래 빈 곳 가운데쯤 (그림 아래에서부터의 비율)
+    // 해달 발끝이 그림 위에서 ~72%, 그 아래 가로등 사이 빈 곳 (그림 아래에서부터의 비율, build.py TOUCH_Y와 같게)
     private const float TouchTextCenterFromBottom = 0.24f;
     private const float TouchTextSize = 76f;
     private static readonly Color TouchTextColor = new Color32(0xFF, 0xF6, 0xE0, 0xFF);
