@@ -109,7 +109,7 @@ public partial class MergeWorkshopPrototype
     private void BuildOrders()
     {
         _ordersRow = Rect("Orders", _safe);
-        Place(_ordersRow, 1f, -128f, 1040f, 330f);
+        Place(_ordersRow, 1f, -128f, OrdersWidth, 330f);
         var row = _ordersRow.gameObject.AddComponent<HorizontalLayoutGroup>();
         row.spacing = 12f;
         row.childControlWidth = row.childControlHeight = true;
@@ -328,8 +328,26 @@ public partial class MergeWorkshopPrototype
             RuntimeUICards.Text(card, "메뉴 → 기록 보기에서 플레이 지표를 볼 수 있어요", 24, false, true, TextAlignmentOptions.Center);
             return;
         }
+        _orderCardCount = progress.Count;
         foreach (var p in progress)
             BuildOrderCard(p);
+    }
+
+    private const float OrdersWidth = 1040f;
+    private const float NeedTileMax = 116f;
+    private const float NeedTileMin = 76f;
+    private int _orderCardCount = 1;
+
+    /// <summary>필요한 물품 그림 크기: 카드 폭에 들어가는 만큼 크게 (최대 116)</summary>
+    private float NeedTileSize(MergeOrderDefinition order)
+    {
+        int cards = Math.Max(1, _orderCardCount);
+        float inner = (OrdersWidth - 12f * (cards - 1)) / cards - 36f;
+        int tiles = 0;
+        foreach (var option in order.Options) tiles += option.Length;
+        float words = (order.Options.Length - 1) * 46f;   // "또는"
+        float size = (inner - words) / Math.Max(1, tiles) - 6f;
+        return Mathf.Clamp(size, NeedTileMin, NeedTileMax);
     }
 
     private void BuildOrderCard(MergeOrderProgress p)
@@ -337,25 +355,25 @@ public partial class MergeWorkshopPrototype
         var order = p.Order;
         var card = RuntimeUICards.Card(_ordersRow, true);
         var layout = card.GetComponent<VerticalLayoutGroup>();
-        layout.spacing = 6f;
-        layout.padding = new RectOffset(18, 18, 14, 20);
+        layout.spacing = 4f;
+        layout.padding = new RectOffset(18, 18, 14, 8);
 
-        // 종류 · 미루기
-        var head = RuntimeUICards.Row(card, 6f, 44f);
+        // 종류 · 미루기 (물품 그림을 크게 보이려고 위 두 줄은 낮게)
+        var head = RuntimeUICards.Row(card, 6f, 36f);
         string kind = order.Kind == MergeOrderKind.Guide ? "안내" : order.Kind == MergeOrderKind.Development ? "다음 발전"
             : order.Kind == MergeOrderKind.Choice ? "마무리" : "주민 부탁";
         RuntimeUICards.Tag(head, kind, order.IsMain ? RuntimeUICards.TagKind.Gold : RuntimeUICards.TagKind.Plain, 22);
         RuntimeUICards.Flexible(head);
         if (!order.IsMain)
-            RuntimeUICards.Button(head, "미루기", () => Defer(order), RuntimeUIKit.ButtonKind.Secondary, 96f, 44f, 20);
+            RuntimeUICards.Button(head, "미루기", () => Defer(order), RuntimeUIKit.ButtonKind.Secondary, 96f, 36f, 20);
 
         // 누가 · 무엇
-        var who = RuntimeUICards.Row(card, 8f, 48f);
+        var who = RuntimeUICards.Row(card, 8f, 40f);
         var resident = Resident(order.ResidentId);
         if (resident != null && resident.Portrait != null)
         {
-            var portrait = RuntimeUICards.Icon(who, resident.Portrait, 48f);
-            portrait.GetComponent<LayoutElement>().preferredWidth = 48f;
+            var portrait = RuntimeUICards.Icon(who, resident.Portrait, 40f);
+            portrait.GetComponent<LayoutElement>().preferredWidth = 40f;
         }
         var title = RuntimeUICards.Text(who, order.Title, 28, true);
         title.enableAutoSizing = true;
@@ -365,7 +383,8 @@ public partial class MergeWorkshopPrototype
         title.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
 
         // 필요한 물품
-        var needs = RuntimeUICards.Row(card, 6f, 110f);
+        float tileSize = NeedTileSize(order);
+        var needs = RuntimeUICards.Row(card, 6f, 148f);
         needs.GetComponent<HorizontalLayoutGroup>().childAlignment = TextAnchor.MiddleCenter;
         if (order.Options.Length > 1)
         {
@@ -373,17 +392,17 @@ public partial class MergeWorkshopPrototype
             {
                 if (o > 0) RuntimeUICards.Text(needs, "또는", 20, false, true, TextAlignmentOptions.Center);
                 foreach (var r in order.Options[o])
-                    NeedTile(needs, r, _workshop.Owned(r.ItemId), _workshop.Owned(r.ItemId));
+                    NeedTile(needs, r, _workshop.Owned(r.ItemId), _workshop.Owned(r.ItemId), tileSize);
             }
         }
         else
         {
             foreach (var line in p.Lines)
-                NeedTile(needs, line.Requirement, line.Allocated, line.Owned);
+                NeedTile(needs, line.Requirement, line.Allocated, line.Owned, tileSize);
         }
 
         // 보상 · 납품
-        var foot = RuntimeUICards.Row(card, 6f, 60f);
+        var foot = RuntimeUICards.Row(card, 6f, 56f);
         string waived = order.IsKingdomLinked ? ConstructionCosts.WaivedText(order) : null;
         if (waived != null)
         {
@@ -401,26 +420,27 @@ public partial class MergeWorkshopPrototype
             RuntimeUICards.Flexible(foot);
         }
         var deliver = RuntimeUICards.Button(foot, "납품", () => Deliver(p),
-            p.DeliverableRaw ? RuntimeUIKit.ButtonKind.Primary : RuntimeUIKit.ButtonKind.Option, 120f, 60f, 26);
+            p.DeliverableRaw ? RuntimeUIKit.ButtonKind.Primary : RuntimeUIKit.ButtonKind.Option, 120f, 56f, 26);
         if (!p.DeliverableRaw)
             deliver.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0.6f);
     }
 
     /// <summary>필요한 물품 칸: 그림 + 단계 + "가진 수/필요 수". 누르면 보드에서 찾아 줌</summary>
-    private void NeedTile(Transform parent, MergeRequirement r, int allocated, int owned)
+    private void NeedTile(Transform parent, MergeRequirement r, int allocated, int owned, float size)
     {
-        var column = RuntimeUICards.Column(parent, 0f, 80f, TextAnchor.MiddleCenter);
-        var tile = RuntimeUICards.IconTile(column, IconFor(r.ItemId), 76f, false, allocated >= r.Count);
+        var column = RuntimeUICards.Column(parent, 0f, size + 4f, TextAnchor.MiddleCenter);
+        var tile = RuntimeUICards.IconTile(column, IconFor(r.ItemId), size, false, allocated >= r.Count);
         var button = tile.gameObject.AddComponent<Button>();
         button.onClick.AddListener(() => Want(r.ItemId));
-        var tier = RuntimeUICards.Tag(tile, r.Item.Tier.ToString(), RuntimeUICards.TagKind.Gold, 18);
+        float badge = Mathf.Round(size * 0.34f);
+        var tier = RuntimeUICards.Tag(tile, r.Item.Tier.ToString(), RuntimeUICards.TagKind.Gold, Mathf.RoundToInt(badge * 0.56f));
         var tierRect = (RectTransform)tier.Background.transform;
         tierRect.anchorMin = tierRect.anchorMax = tierRect.pivot = new Vector2(1f, 0f);
         tierRect.anchoredPosition = new Vector2(6f, -4f);
-        tierRect.sizeDelta = new Vector2(32f, 32f);
+        tierRect.sizeDelta = new Vector2(badge, badge);
         string text = $"{Math.Min(allocated, r.Count)}/{r.Count}";
         if (owned > allocated && allocated < r.Count) text += "*";   // 다른 주문 몫과 겹침
-        var label = RuntimeUICards.Text(column, text, 22, true, alignment: TextAlignmentOptions.Center);
+        var label = RuntimeUICards.Text(column, text, 24, true, alignment: TextAlignmentOptions.Center);
         if (allocated >= r.Count) label.color = GoodColor;
     }
 
