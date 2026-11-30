@@ -583,4 +583,77 @@ public class MergeWorkshopTests
         Assert.AreEqual(0, state.stock[1]);
         Assert.Greater(state.nextInstanceId, state.slots[2].instanceId);
     }
+
+    // ---------------------------------------------------------------- 합치기 경고
+
+    private static MergeWorkshop AtWelcomeSpace()
+    {
+        var w = NewWorkshop();
+        foreach (var id in new[] { "first_work", "chair", "tidy_plaza", "fence", "new_house", "trail", "fix_tools", "first_stockpile" })
+            CompleteDirect(w, id);
+        Assert.AreEqual("welcome_space", w.MainOrder.OrderId);
+        return w;
+    }
+
+    [Test]
+    public void MergeWarning_WhenMergingAwayOrderItem()
+    {
+        var w = AtWelcomeSpace();
+        // 환영 공간에 쓸 금속 부품 두 개를 광부 공구(T3)용으로 합치려 함
+        Put(w, 0, "T2");
+        Put(w, 1, "T2");
+        Assert.AreEqual("welcome_space", w.OrderHurtByMerge(0, 1)?.OrderId);
+    }
+
+    [Test]
+    public void MergeWarning_NoneWhenSpareCopiesLeft()
+    {
+        var w = AtWelcomeSpace();
+        Put(w, 0, "T2");
+        Put(w, 1, "T2");
+        Put(w, 2, "T2");
+        Assert.IsNull(w.OrderHurtByMerge(0, 1));
+        Put(w, 3, "W1");
+        Put(w, 4, "W1");
+        Assert.IsNull(w.OrderHurtByMerge(3, 4));
+    }
+
+    [Test]
+    public void MergeWarning_NoneWhenMainOrderWantsTheResult()
+    {
+        var w = NewWorkshop();
+        CompleteDirect(w, "first_work");
+        CompleteDirect(w, "chair");
+        // 울타리(W2 × 2)가 가진 판재지만, 앞의 새 이웃의 집이 조립 목재(W3)를 기다리는 중 = 정상 진행
+        Put(w, 0, "W2");
+        Put(w, 1, "W2");
+        Assert.IsTrue(w.ActiveOrders().Any(o => o.OrderId == "fence"));
+        Assert.IsNull(w.OrderHurtByMerge(0, 1));
+    }
+
+    [Test]
+    public void MergeWarning_WhenMainOrderNeedsTheItemItself()
+    {
+        var w = NewWorkshop();
+        foreach (var id in new[] { "first_work", "chair", "new_house" })
+            CompleteDirect(w, id);
+        // 첫 비축(W2 + S2)과 울타리(W2 × 2)가 판재를 나눠 가짐 → 둘을 합치면 첫 비축이 먼저 모자람
+        Put(w, 0, "W2");
+        Put(w, 1, "W2");
+        Assert.AreEqual("first_stockpile", w.OrderHurtByMerge(0, 1)?.OrderId);
+    }
+
+    [Test]
+    public void MergeWarning_NoneWhileClimbingTowardChoiceOrder()
+    {
+        var w = NewWorkshop();
+        foreach (var id in new[] { "first_work", "chair", "new_house", "first_stockpile", "welcome_space" })
+            CompleteDirect(w, id);
+        Assert.AreEqual("workshop_finish", w.MainOrder.OrderId);
+        // 마무리(가구 세트 W5)로 가는 길에 울타리 판재를 합쳐도 묻지 않음
+        Put(w, 0, "W2");
+        Put(w, 1, "W2");
+        Assert.IsTrue(w.ActiveOrders().Any(o => o.OrderId == "fence"));
+        Assert.IsNull(w.OrderHurtByMerge(0, 1));
+    }
 }

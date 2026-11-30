@@ -286,6 +286,46 @@ public sealed class MergeWorkshop
         return false;
     }
 
+    /// <summary>
+    /// 이 합성이 주문에 채워 둔 물품을 줄이는지. 줄이면 모자라게 되는 주문(앞 주문이 먼저 가져가므로 가장 뒤에서 빠지는 주문), 아니면 null.
+    /// 예: 환영 공간에 쓸 금속 부품 두 개를 광부 공구용으로 합치려 할 때 확인 창을 띄우는 데 씀
+    /// </summary>
+    public MergeOrderDefinition OrderHurtByMerge(int from, int to)
+    {
+        if (!CanMerge(from, to)) return null;
+        string itemId = State.slots[from].itemId;
+        var item = MergeCatalog.Get(itemId);
+        int left = Owned(itemId) - 2;
+        int allocated = 0;
+        bool climbingForEarlier = false;
+        foreach (var progress in ActiveProgress())
+        {
+            foreach (var line in progress.Lines)
+            {
+                if (line.Requirement.ItemId != itemId || line.Allocated <= 0) continue;
+                allocated += line.Allocated;
+                // 앞 주문(보통 다음 발전)이 기다리는 더 높은 단계로 올라가는 합성이면 정상 진행으로 보고 묻지 않음
+                if (allocated > left) return climbingForEarlier ? null : progress.Order;
+            }
+            if (!progress.Ready && WantsHigherTier(progress.Order, item))
+                climbingForEarlier = true;
+        }
+        return null;
+    }
+
+    /// <summary>주문이 같은 계열의 더 높은 단계 물품을 아직 다 갖추지 못하고 원하는지 (선택 주문은 어느 방법이든)</summary>
+    private bool WantsHigherTier(MergeOrderDefinition order, MergeItemDefinition item)
+    {
+        foreach (var option in order.Options)
+            foreach (var r in option)
+            {
+                var wanted = r.Item;
+                if (wanted.Chain == item.Chain && wanted.Tier > item.Tier && Owned(r.ItemId) < r.Count)
+                    return true;
+            }
+        return false;
+    }
+
     /// <summary>어떤 주문에 쓰이는지 (선택 물품 설명용)</summary>
     public List<MergeOrderDefinition> OrdersUsing(string itemId)
     {

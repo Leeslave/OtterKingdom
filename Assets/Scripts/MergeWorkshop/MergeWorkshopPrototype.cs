@@ -25,6 +25,7 @@ public partial class MergeWorkshopPrototype : MonoBehaviour
 
     private MergeWorkshop _workshop;
     private int _selected = -1;
+    private readonly HashSet<string> _mergeWarnAccepted = new HashSet<string>();
     private string _wanted;
     private float _wantedUntil;
     private int _dragFrom = -1;
@@ -122,6 +123,27 @@ public partial class MergeWorkshopPrototype : MonoBehaviour
     }
 
     private void DoMove(int from, int to)
+    {
+        // 주문에 채워 둔 물품을 합쳐 버리기 직전이면 한 번 묻는다 (같은 주문 · 물품은 이번 실행에서 다시 안 물음)
+        var hurt = _workshop.OrderHurtByMerge(from, to);
+        if (hurt != null)
+        {
+            var item = _workshop.ItemAt(from);
+            string key = hurt.OrderId + "/" + item.ItemId;
+            if (!_mergeWarnAccepted.Contains(key))
+            {
+                Confirm("주문에 쓸 물품이에요", $"{item.Name}{ObjectParticle(item.Name)} 합치면 '{hurt.Title}'에 모자라요.", "합치기", () =>
+                {
+                    _mergeWarnAccepted.Add(key);
+                    ApplyMove(from, to);
+                });
+                return;
+            }
+        }
+        ApplyMove(from, to);
+    }
+
+    private void ApplyMove(int from, int to)
     {
         var result = _workshop.Move(from, to);
         switch (result)

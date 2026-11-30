@@ -777,7 +777,7 @@ public partial class MergeWorkshopPrototype
 
     private void PrepareAllGlyphs()
     {
-        var all = new StringBuilder("0123456789,./+-×*%:·…→()[]!?~—' 작업장테스트메뉴골드왕국발전완료다음안내마무리주민부탁미루기납품보관잠금풀기되돌리기치우기함단계칸계보찾은지금새로생김광장에서보기좋아요기록복사개발채우기");
+        var all = new StringBuilder("0123456789,./+-×*%:·…→()[]!?~—' 작업장테스트메뉴골드왕국발전완료다음안내마무리주민부탁미루기납품보관잠금풀기되돌리기치우기함단계칸계보찾은지금새로생김광장에서보기좋아요기록복사개발채우기쓸물품이에요합치면모자라요그만두기");
         foreach (var item in MergeCatalog.All) all.Append(item.Name).Append(MergeCatalog.ChainName(item.Chain));
         foreach (var order in MergeOrders.All) all.Append(order.Title).Append(order.Line).Append(order.ResultText);
         if (_residents != null)
