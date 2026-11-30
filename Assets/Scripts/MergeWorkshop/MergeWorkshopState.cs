@@ -98,9 +98,21 @@ public class MergeWorkshopState
         return state;
     }
 
-    /// <summary>불러온 뒤 목록 길이 · 빠진 값 맞추기 (옛 저장 · 손상 대비)</summary>
-    public void Normalize()
+    /// <summary>본 게임 작업장 처음 상태: 재고 칸은 0 (재료는 가방에서), 주문은 왕국 목록 기준</summary>
+    public static MergeWorkshopState CreateKingdom()
     {
+        var state = new MergeWorkshopState();
+        for (int i = 0; i < MergeCatalog.ChainCount; i++)
+            state.stock.Add(0);
+        state.testBundleClaimed = true;
+        state.Normalize(MergeKingdomOrders.Definitions);
+        return state;
+    }
+
+    /// <summary>불러온 뒤 목록 길이 · 빠진 값 맞추기 (옛 저장 · 손상 대비). 주문 칸은 쓰는 주문 목록 기준 (기본 P0 12개)</summary>
+    public void Normalize(IReadOnlyList<MergeOrderDefinition> orderBook = null)
+    {
+        orderBook ??= MergeOrders.All;
         if (width <= 0) width = DefaultWidth;
         if (height <= 0) height = DefaultHeight;
         if (storageCapacity <= 0) storageCapacity = DefaultStorage;
@@ -148,10 +160,14 @@ public class MergeWorkshopState
             if (stock[i] < 0) stock[i] = 0;
         if (gold < 0) gold = 0;
 
-        foreach (var order in MergeOrders.All)
+        var known = new HashSet<string>();
+        foreach (var order in orderBook)
+        {
+            known.Add(order.OrderId);
             if (orders.Find(o => o != null && o.orderId == order.OrderId) == null)
                 orders.Add(new MergeOrderState { orderId = order.OrderId });
-        orders.RemoveAll(o => o == null || MergeOrders.Get(o.orderId) == null);
+        }
+        orders.RemoveAll(o => o == null || !known.Contains(o.orderId));
         schemaVersion = CurrentSchema;
     }
 

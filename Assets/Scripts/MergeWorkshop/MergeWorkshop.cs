@@ -54,6 +54,32 @@ public sealed class MergeOrderProgress
 }
 
 /// <summary>
+/// 공급 재료를 어디서 꺼내고 되돌리는지. P0 테스트 씬은 작업장 저장의 테스트 재고(MergeWorkshopState.stock),
+/// 본 게임(P1)은 가방의 목재 · 돌 · 광석 (MergeKingdomBagSource)
+/// </summary>
+public interface IMergeMaterialSource
+{
+    int Count(MergeChain chain);
+    /// <summary>1개를 실제로 뺌. 없으면 false (아무것도 안 바뀜)</summary>
+    bool TryTake(MergeChain chain);
+    /// <summary>1개를 돌려놓음 (되돌리기). 못 넣으면 false (가방이 가득 참 등)</summary>
+    bool TryGive(MergeChain chain);
+}
+
+/// <summary>
+/// 주문 목록과 작업장 밖의 조건. P0는 MergeOrders(12개, 바깥 조건 없음),
+/// 본 게임은 MergeKingdomOrders (게시판 부탁 · 건설 상태를 봄)
+/// </summary>
+public interface IMergeOrderBook
+{
+    IReadOnlyList<MergeOrderDefinition> All { get; }
+    /// <summary>작업장 밖에서 이미 끝남 (예: 게시판 부탁을 원재료로 지음) — 완료로 셈, 보상 없음</summary>
+    bool IsDoneOutside(MergeOrderDefinition order);
+    /// <summary>지금 작업장에 걸 수 있는지 (예: 게시판에 그 부탁이 아직 안 열림 → 숨김)</summary>
+    bool IsOpenOutside(MergeOrderDefinition order);
+}
+
+/// <summary>
 /// 작업장 머지 규칙 (UI · Unity 모름). 이동 · 교환 · 합성 · 공급 · 보관 · 되돌리기 · 치우기 · 주문 납품.
 /// 모든 동작은 먼저 검사하고, 통과하면 한 번에 상태를 바꾼 뒤 Changed를 알린다 (실패하면 아무것도 안 바뀜).
 /// </summary>
@@ -70,10 +96,16 @@ public sealed class MergeWorkshop
     public event Action<MergeItemDefinition> Discovered;
     public event Action<MergeOrderDefinition> OrderCompleted;
 
-    public MergeWorkshop(MergeWorkshopState state)
+    private readonly IMergeMaterialSource _source;
+    private readonly IMergeOrderBook _book;
+
+    /// <summary>재료 · 주문을 안 주면 P0 테스트 씬처럼 저장 안의 테스트 재고와 MergeOrders 12개</summary>
+    public MergeWorkshop(MergeWorkshopState state, IMergeMaterialSource source = null, IMergeOrderBook book = null)
     {
         State = state ?? MergeWorkshopState.CreateNew();
-        State.Normalize();
+        _book = book ?? MergeOrders.Book;
+        State.Normalize(_book.All);
+        _source = source ?? new StateStockSource(State);
         foreach (var slot in State.slots)
             if (!slot.IsEmpty)
                 MarkDiscovered(slot.itemId, false);
@@ -92,7 +124,13 @@ public sealed class MergeWorkshop
         return s == null || s.IsEmpty ? null : MergeCatalog.Get(s.itemId);
     }
 
-    public int Stock(MergeChain chain) => State.stock[(int)chain];
+    public int Stock(MergeChain chain) => _source.Count(chain);
+
+    /// <summary>지금 쓰는 주문 목록</summary>
+    public IReadOnlyList<MergeOrderDefinition> Orders => _book.All;
+
+    /// <summary>테스트 재고(P0)를 쓰는지. 본 게임에선 꾸러미 · 테스트 재고 안내를 숨김</summary>
+    public bool UsesTestStock => _source is StateStockSource;
 
     public int EmptySlotCount
     {
@@ -123,8 +161,9 @@ public sealed class MergeWorkshop
         int slot = IsValidSlot(preferredSlot) && State.slots[preferredSlot].IsEmpty ? preferredSlot : FirstEmptySlot();
         if (slot < 0)
             return MergeResult.BoardFull;
+        if (!_source.TryTake(chain))
+            return MergeResult.NoStock;
 
-        State.stock[(int)chain]--;
         State.slots[slot] = NewItem(MergeCatalog.Id(chain, 1));
         State.stats.supplies++;
         MarkDiscovered(State.slots[slot].itemId, true);
@@ -245,7 +284,8 @@ public sealed class MergeWorkshop
         var item = MergeCatalog.Get(s.itemId);
         if (item.Tier != 1)
             return MergeResult.NotTierOne;
-        State.stock[(int)item.Chain]++;
+        if (!_source.TryGive(item.Chain))
+            return MergeResult.StorageFull;
         State.slots[slot] = new MergeItemState();
         State.stats.returns++;
         Record("return " + item.ItemId);
@@ -375,12 +415,24 @@ public sealed class MergeWorkshop
 
     // ---------------------------------------------------------------- 주문
 
-    public bool IsCompleted(MergeOrderDefinition order) => State.Order(order.OrderId)?.completed == true;
+    public bool IsCompleted(MergeOrderDefinition order) =>
+        State.Order(order.OrderId)?.completed == true || _book.IsDoneOutside(order);
+
+    /// <summary>작업장에서 납품해 끝냄 (밖에서 끝난 것은 빼고)</summary>
+    public bool IsDeliveredHere(MergeOrderDefinition order) => State.Order(order.OrderId)?.completed == true;
+
+    public MergeOrderDefinition FindOrder(string orderId)
+    {
+        if (string.IsNullOrEmpty(orderId)) return null;
+        foreach (var order in _book.All)
+            if (order.OrderId == orderId) return order;
+        return null;
+    }
 
     /// <summary>앞선 안내 · 발전 주문을 모두 끝냈으면 열림</summary>
     public bool IsUnlocked(MergeOrderDefinition order)
     {
-        foreach (var other in MergeOrders.All)
+        foreach (var other in _book.All)
         {
             if (other.Index >= order.Index) break;
             if (other.IsMain && !IsCompleted(other)) return false;
@@ -388,15 +440,25 @@ public sealed class MergeWorkshop
         return true;
     }
 
-    /// <summary>지금 '다음 발전' 자리 주문 (없으면 null = 테스트 끝)</summary>
+    /// <summary>지금 '다음 발전' 자리 주문 (없으면 null = 테스트 끝 / 본 게임은 모두 끝남)</summary>
     public MergeOrderDefinition MainOrder
     {
         get
         {
-            foreach (var order in MergeOrders.All)
+            foreach (var order in _book.All)
                 if (order.IsMain && !IsCompleted(order))
                     return order;
             return null;
+        }
+    }
+
+    /// <summary>다음 발전이 있지만 아직 작업장에 걸 수 없음 (본 게임: 게시판에 그 부탁이 아직 안 열림)</summary>
+    public bool MainOrderWaiting
+    {
+        get
+        {
+            var main = MainOrder;
+            return main != null && !_book.IsOpenOutside(main);
         }
     }
 
@@ -405,10 +467,10 @@ public sealed class MergeWorkshop
     {
         var list = new List<MergeOrderDefinition>();
         var main = MainOrder;
-        if (main != null) list.Add(main);
+        if (main != null && _book.IsOpenOutside(main)) list.Add(main);
         var residents = new List<MergeOrderDefinition>();
-        foreach (var order in MergeOrders.All)
-            if (order.Kind == MergeOrderKind.Resident && !IsCompleted(order) && IsUnlocked(order))
+        foreach (var order in _book.All)
+            if (order.Kind == MergeOrderKind.Resident && !IsCompleted(order) && IsUnlocked(order) && _book.IsOpenOutside(order))
                 residents.Add(order);
         residents.Sort((x, y) =>
         {
@@ -499,7 +561,7 @@ public sealed class MergeWorkshop
     /// </summary>
     public MergeResult Deliver(string orderId, int option = -1)
     {
-        var order = MergeOrders.Get(orderId);
+        var order = FindOrder(orderId);
         if (order == null) return MergeResult.InvalidSlot;
         var orderState = State.Order(orderId);
         if (orderState.completed || orderState.rewardClaimed) return MergeResult.AlreadyDone;
@@ -536,7 +598,7 @@ public sealed class MergeWorkshop
         }
         orderState.completed = true;
         orderState.choice = option;
-        orderState.completionEventId = "merge_p0:" + order.OrderId;
+        orderState.completionEventId = (UsesTestStock ? "merge_p0:" : "merge_kingdom:") + order.OrderId;
         orderState.rewardClaimed = true;
         State.gold += order.RewardGold;
         if (order.StockGrant != null)
@@ -560,7 +622,7 @@ public sealed class MergeWorkshop
     /// <summary>주민 부탁 미루기 (뒤로 보냄). 다음 발전은 미루지 않는다</summary>
     public MergeResult Defer(string orderId)
     {
-        var order = MergeOrders.Get(orderId);
+        var order = FindOrder(orderId);
         if (order == null) return MergeResult.InvalidSlot;
         if (order.IsMain) return MergeResult.NotAllowed;
         if (IsCompleted(order)) return MergeResult.AlreadyDone;
@@ -608,7 +670,7 @@ public sealed class MergeWorkshop
         for (int c = 0; c < MergeCatalog.ChainCount; c++)
         {
             if (needEquivalent[c] == 0) continue;
-            int available = State.stock[c];
+            int available = _source.Count((MergeChain)c);
             foreach (var pair in counts)
             {
                 var item = MergeCatalog.Get(pair.Key);
@@ -622,10 +684,11 @@ public sealed class MergeWorkshop
     }
 
     /// <summary>테스트 꾸러미를 받을 수 있는지 (한 번, 지금 주문을 재료로 못 채울 때)</summary>
-    public bool CanClaimTestBundle => !State.testBundleClaimed && !CanFinishAnyActiveOrder();
+    public bool CanClaimTestBundle => UsesTestStock && !State.testBundleClaimed && !CanFinishAnyActiveOrder();
 
     public MergeResult ClaimTestBundle(bool force = false)
     {
+        if (!UsesTestStock) return MergeResult.NotAllowed;
         if (State.testBundleClaimed) return MergeResult.AlreadyDone;
         if (!force && CanFinishAnyActiveOrder()) return MergeResult.NotAllowed;
         for (int c = 0; c < MergeCatalog.ChainCount; c++)
@@ -644,7 +707,7 @@ public sealed class MergeWorkshop
     /// </summary>
     public MergeResult DevFillOrder(string orderId, int option = 0)
     {
-        var order = MergeOrders.Get(orderId);
+        var order = FindOrder(orderId);
         if (order == null || option < 0 || option >= order.Options.Length) return MergeResult.InvalidSlot;
         if (IsCompleted(order)) return MergeResult.AlreadyDone;
         var missing = new List<string>();
@@ -679,7 +742,7 @@ public sealed class MergeWorkshop
         var s = State.stats;
         string At(float t) => t < 0f ? "-" : t.ToString("0");
         int mains = 0, mainsDone = 0, done = 0;
-        foreach (var o in MergeOrders.All)
+        foreach (var o in _book.All)
         {
             if (IsCompleted(o)) done++;
             if (!o.IsMain) continue;
@@ -687,12 +750,12 @@ public sealed class MergeWorkshop
             if (IsCompleted(o)) mainsDone++;
         }
         var text = new System.Text.StringBuilder();
-        text.AppendLine("[MergeWorkshop P0 report]");
+        text.AppendLine(UsesTestStock ? "[MergeWorkshop P0 report]" : "[MergeWorkshop kingdom report]");
         text.AppendLine($"play_seconds={s.playSeconds:0} sessions={s.sessions}");
         text.AppendLine($"first_merge={At(s.firstMergeAt)} first_delivery={At(s.firstDeliveryAt)} first_development={At(s.firstDevelopmentAt)}");
-        text.AppendLine($"orders={done}/{MergeOrders.All.Count} developments={mainsDone}/{mains} finished={State.finished}");
+        text.AppendLine($"orders={done}/{_book.All.Count} developments={mainsDone}/{mains} finished={State.finished}");
         text.AppendLine($"supplies={s.supplies} merges={s.merges} moves={s.moves} deliveries={s.deliveries} returns={s.returns} discards={s.discards}");
-        text.AppendLine($"gold={State.gold} stock=W{State.stock[0]}/S{State.stock[1]}/T{State.stock[2]} board={SlotCount - EmptySlotCount}/{SlotCount} storage={State.storage.Count}/{State.storageCapacity}");
+        text.AppendLine($"gold={State.gold} stock=W{Stock(MergeChain.Wood)}/S{Stock(MergeChain.Stone)}/T{Stock(MergeChain.Tool)} board={SlotCount - EmptySlotCount}/{SlotCount} storage={State.storage.Count}/{State.storageCapacity}");
         text.AppendLine($"test_bundle={State.testBundleClaimed} dev_fills={s.devFills}");
         text.AppendLine("events:");
         foreach (var e in State.events) text.AppendLine(e);
@@ -704,7 +767,7 @@ public sealed class MergeWorkshop
     /// <summary>계열의 전체 값어치 (재고 + 보드 + 보관함, 1단계 환산). 합성 · 이동 · 보관으로는 바뀌지 않아야 한다</summary>
     public int TotalEquivalent(MergeChain chain)
     {
-        int total = State.stock[(int)chain];
+        int total = Stock(chain);
         void Add(MergeItemState s)
         {
             if (s.IsEmpty) return;
@@ -733,5 +796,28 @@ public sealed class MergeWorkshop
         State.discovered.Add(itemId);
         if (notify)
             Discovered?.Invoke(MergeCatalog.Get(itemId));
+    }
+}
+
+/// <summary>P0 테스트 재고: 작업장 저장 안의 숫자 (MergeWorkshopState.stock)</summary>
+public sealed class StateStockSource : IMergeMaterialSource
+{
+    private readonly MergeWorkshopState _state;
+
+    public StateStockSource(MergeWorkshopState state) => _state = state;
+
+    public int Count(MergeChain chain) => _state.stock[(int)chain];
+
+    public bool TryTake(MergeChain chain)
+    {
+        if (_state.stock[(int)chain] <= 0) return false;
+        _state.stock[(int)chain]--;
+        return true;
+    }
+
+    public bool TryGive(MergeChain chain)
+    {
+        _state.stock[(int)chain]++;
+        return true;
     }
 }

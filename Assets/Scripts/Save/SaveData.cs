@@ -108,6 +108,8 @@ public class CurrencyBalance
 public class SaveData
 {
     public MineMazeSave mineMaze;
+    /// <summary>작업장 머지 (본 게임 작업장 씬만 씀, 없으면 null)</summary>
+    public MergeWorkshopState mergeWorkshop;
     // 2: firstPlantGuideDone exists (1-saves are checked once on load).
     // 3: tutorialsDone exists (older saves skip every zone tutorial).
     // 4: settlement exists (older saves get every board request completed,

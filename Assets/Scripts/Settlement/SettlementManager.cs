@@ -341,7 +341,7 @@ public partial class SettlementManager : MonoBehaviour
     public bool HasEnoughGold(ConstructionDefinition construction) =>
         construction.RequiredGold <= 0 || GoldBalance >= construction.RequiredGold;
 
-    public bool HasEnoughItems(ConstructionDefinition construction) => HasEnoughItems(construction.RequiredItems);
+    public bool HasEnoughItems(ConstructionDefinition construction) => HasEnoughItems(ConstructionCosts.ItemsFor(construction));
 
     public bool HasEnoughItems(IReadOnlyList<ItemAmount> items)
     {
@@ -421,7 +421,7 @@ public partial class SettlementManager : MonoBehaviour
     }
 
     // 확인을 다 한 뒤에만 부름: 골드 → 재료 순서로 낸다
-    private void PayCost(ConstructionDefinition construction) => PayCost(construction.RequiredGold, construction.RequiredItems);
+    private void PayCost(ConstructionDefinition construction) => PayCost(construction.RequiredGold, ConstructionCosts.ItemsFor(construction));
 
     private void PayCost(int gold, IReadOnlyList<ItemAmount> items)
     {

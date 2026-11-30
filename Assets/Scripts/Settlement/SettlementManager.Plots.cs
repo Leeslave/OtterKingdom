@@ -118,7 +118,7 @@ public partial class SettlementManager
             case ConstructionStartResult.NotEnoughGold:
                 return $"골드가 {construction.RequiredGold - GoldBalance:N0} 모자라요";
             case ConstructionStartResult.NotEnoughItems:
-                foreach (var cost in construction.RequiredItems)
+                foreach (var cost in ConstructionCosts.ItemsFor(construction))
                 {
                     if (cost == null || cost.Item == null)
                         continue;
@@ -138,7 +138,7 @@ public partial class SettlementManager
         var parts = new System.Collections.Generic.List<string>();
         if (construction.RequiredGold > 0)
             parts.Add($"골드 {construction.RequiredGold:N0}");
-        foreach (var cost in construction.RequiredItems)
+        foreach (var cost in ConstructionCosts.ItemsFor(construction))
         {
             if (cost != null && cost.Item != null && cost.Amount > 0)
                 parts.Add($"{cost.Item.DisplayName} {cost.Amount}");

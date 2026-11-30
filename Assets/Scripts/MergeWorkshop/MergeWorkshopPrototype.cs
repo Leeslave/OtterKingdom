@@ -4,8 +4,9 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 
 /// <summary>
-/// 작업장 머지 P0 프로토타입 씬 (Assets/Scenes/Prototype/MergeWorkshopPrototype.unity, 기획서 10장 P0).
-/// 본 게임과 떨어진 씬: GameManager · 본 세이브 · 본 재화를 쓰지 않고 PlayerPrefs 한 칸(MergeWorkshopSave)에 저장한다.
+/// 작업장 머지 화면. 두 모드:
+/// - P0 테스트 씬 (Assets/Scenes/Prototype/MergeWorkshopPrototype.unity): 본 게임과 떨어져 PlayerPrefs 한 칸(MergeWorkshopSave)에 저장, 테스트 재화.
+/// - 본 게임 (씬 MergeWorkshop, 광장 입구로 들어옴): 가방 재료 · 진짜 골드 · 본 세이브 (MergeWorkshopPrototype.Kingdom.cs).
 /// 규칙은 MergeWorkshop, 이 파일은 조작 · 흐름, 화면 부품은 MergeWorkshopPrototype.Hud.cs.
 /// </summary>
 public partial class MergeWorkshopPrototype : MonoBehaviour
@@ -35,10 +36,11 @@ public partial class MergeWorkshopPrototype : MonoBehaviour
     private void Awake()
     {
         Application.targetFrameRate = 60;
-        Hook(new MergeWorkshop(MergeWorkshopSave.Load()));
+        Hook(CreateWorkshop());
         _workshop.State.stats.sessions++;
         _workshop.Record("open");
         BuildHud();
+        EnterKingdom();
         Refresh();
         Log("open");
     }
@@ -60,11 +62,18 @@ public partial class MergeWorkshopPrototype : MonoBehaviour
             _wanted = null;
             RefreshCells();
         }
-        _saveTimer -= Time.unscaledDeltaTime;
-        if (_saveTimer <= 0f)
+        if (_kingdom)
         {
-            _saveTimer = 5f;
-            Save();   // 놀이 시간 지표도 같이
+            TickKingdomSave();
+        }
+        else
+        {
+            _saveTimer -= Time.unscaledDeltaTime;
+            if (_saveTimer <= 0f)
+            {
+                _saveTimer = 5f;
+                Save();   // 놀이 시간 지표도 같이
+            }
         }
         UpdateHud();
     }
@@ -75,22 +84,31 @@ public partial class MergeWorkshopPrototype : MonoBehaviour
         Refresh();
     }
 
+    /// <summary>테스트 씬은 바로 저장, 본 게임은 표시만 해 두고 몇 초마다 · 납품 · 나갈 때 본 세이브에 한 번에</summary>
     private void Save()
     {
         if (_workshop == null) return;
-        MergeWorkshopSave.Save(_workshop.State);
+        if (_kingdom) MarkKingdomDirty();
+        else MergeWorkshopSave.Save(_workshop.State);
+    }
+
+    private void SaveNow()
+    {
+        if (_kingdom) FlushKingdom(true);
+        else Save();
     }
 
     private void OnApplicationPause(bool paused)
     {
-        if (paused) Save();
+        if (paused) SaveNow();
     }
 
-    private void OnApplicationQuit() => Save();
+    private void OnApplicationQuit() => SaveNow();
 
     private void OnDestroy()
     {
-        if (_workshop != null) Save();
+        if (_workshop != null) SaveNow();
+        ExitKingdom();
     }
 
     // ---------------------------------------------------------------- 보드 조작
@@ -200,9 +218,7 @@ public partial class MergeWorkshopPrototype : MonoBehaviour
     {
         var result = _workshop.Supply(chain);
         if (result == MergeResult.NoStock)
-            Toast(_workshop.CanClaimTestBundle
-                ? $"{MergeCatalog.SourceName(chain)}이(가) 없어요 — 위의 [테스트 꾸러미]를 받아 보세요"
-                : $"{MergeCatalog.SourceName(chain)}이(가) 없어요 — 주문을 끝내면 촌장이 꾸러미를 줘요");
+            Toast(NoStockText(chain));
         else if (result == MergeResult.BoardFull)
             Toast("빈 칸이 없어요 — 합치거나 보관함에 넣어 보세요");
         else
@@ -228,10 +244,19 @@ public partial class MergeWorkshopPrototype : MonoBehaviour
     private void ReturnSelected()
     {
         if (_selected < 0) return;
-        if (_workshop.ReturnToStock(_selected) == MergeResult.Returned)
+        var result = _workshop.ReturnToStock(_selected);
+        if (result == MergeResult.Returned)
         {
             _selected = -1;
             Refresh();
+        }
+        else if (result == MergeResult.StorageFull)
+        {
+            Toast("가방이 가득 차서 되돌릴 수 없어요");
+        }
+        else if (result == MergeResult.Locked)
+        {
+            Toast("잠긴 물품은 되돌릴 수 없어요");
         }
     }
 
@@ -332,6 +357,7 @@ public partial class MergeWorkshopPrototype : MonoBehaviour
     private void OnOrderCompleted(MergeOrderDefinition order)
     {
         Log("deliver " + order.OrderId);
+        if (_kingdom) KingdomOrderCompleted(order);
         string grant = GrantText(order.StockGrant);
         if (!string.IsNullOrEmpty(order.ResultText))
         {

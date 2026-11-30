@@ -17,6 +17,19 @@ public readonly struct MergeRequirement
     public MergeItemDefinition Item => MergeCatalog.Get(ItemId);
 }
 
+/// <summary>건설비에서 빠지는 원재료 한 줄 (가방 아이템 id)</summary>
+public readonly struct MergeWaive
+{
+    public readonly string ItemId;
+    public readonly int Amount;
+
+    public MergeWaive(string itemId, int amount)
+    {
+        ItemId = itemId;
+        Amount = amount;
+    }
+}
+
 public sealed class MergeOrderDefinition
 {
     public string OrderId;
@@ -34,6 +47,14 @@ public sealed class MergeOrderDefinition
     public string ResultText;
     /// <summary>완료 후 촌장 재료 꾸러미 (목재 · 돌 · 금속 조각). 테스트 재고를 안내 단계별로 나눠 줌</summary>
     public int[] StockGrant;
+
+    /// <summary>본 게임(P1): 이 주문이 재료를 대신 준비하는 게시판 부탁 · 건설 (P0 주문은 비어 있음)</summary>
+    public string RequestId;
+    public string ConstructionId;
+    /// <summary>본 게임(P1): 납품하면 그 건설비에서 빠지는 원재료 (가방 아이템 id, 수량)</summary>
+    public MergeWaive[] Waives;
+
+    public bool IsKingdomLinked => !string.IsNullOrEmpty(ConstructionId);
 
     public bool IsMain => Kind != MergeOrderKind.Resident;
 }
@@ -93,10 +114,20 @@ public static class MergeOrders
 
     public static IReadOnlyList<MergeOrderDefinition> All => AllOrders;
 
+    /// <summary>P0 테스트 씬의 주문 목록 (바깥 조건 없음)</summary>
+    public static readonly IMergeOrderBook Book = new TestBook();
+
+    private sealed class TestBook : IMergeOrderBook
+    {
+        public IReadOnlyList<MergeOrderDefinition> All => AllOrders;
+        public bool IsDoneOutside(MergeOrderDefinition order) => false;
+        public bool IsOpenOutside(MergeOrderDefinition order) => true;
+    }
+
     public static MergeOrderDefinition Get(string orderId) =>
         orderId != null && ById.TryGetValue(orderId, out var order) ? order : null;
 
-    private static MergeRequirement Req(string itemId, int count) => new MergeRequirement(itemId, count);
+    public static MergeRequirement Req(string itemId, int count) => new MergeRequirement(itemId, count);
 
     private static void Add(string id, MergeOrderKind kind, string title, string resident, string line, int gold,
         string result, string resultText, int[] grant, params MergeRequirement[] requirements)

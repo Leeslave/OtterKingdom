@@ -684,7 +684,7 @@ public class SettlementPresenter : MonoBehaviour
         var gold = _manager.Config.GoldCurrency;
         if (construction.RequiredGold > 0)
             _costs.Add((gold != null ? gold.Icon : null, construction.RequiredGold, _manager.GoldBalance));
-        foreach (var cost in construction.RequiredItems)
+        foreach (var cost in ConstructionCosts.ItemsFor(construction))
         {
             if (cost != null && cost.Item != null && cost.Amount > 0)
                 _costs.Add((cost.Item.Icon, cost.Amount, _manager.ItemCount(cost.Item)));
@@ -1015,7 +1015,7 @@ public class SettlementPresenter : MonoBehaviour
         int goldShort = construction.RequiredGold - _manager.GoldBalance;
         if (construction.RequiredGold > 0 && goldShort > 0)
             return $"골드가 {goldShort:N0} 모자라요.";
-        foreach (var cost in construction.RequiredItems)
+        foreach (var cost in ConstructionCosts.ItemsFor(construction))
         {
             if (cost == null || cost.Item == null)
                 continue;
@@ -1153,7 +1153,7 @@ public class SettlementPresenter : MonoBehaviour
             _paid.Add((gold != null ? gold.Icon : null, construction.RequiredGold));
         if (construction != null)
         {
-            foreach (var cost in construction.RequiredItems)
+            foreach (var cost in ConstructionCosts.ItemsFor(construction))
             {
                 if (cost != null && cost.Item != null && cost.Amount > 0)
                     _paid.Add((cost.Item.Icon, cost.Amount));

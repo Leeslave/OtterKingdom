@@ -99,7 +99,7 @@ public partial class MergeWorkshopPrototype
         Size(title, 470f, 96f);
         title.GetComponent<VerticalLayoutGroup>().spacing = 0f;
         title.GetComponent<VerticalLayoutGroup>().padding = new RectOffset(22, 22, 8, 14);
-        RuntimeUICards.Text(title, "작업장 (테스트)", 32, true, alignment: TextAlignmentOptions.Center);
+        RuntimeUICards.Text(title, _kingdom ? "작업장" : "작업장 (테스트)", 32, true, alignment: TextAlignmentOptions.Center);
         _progressText = RuntimeUICards.Text(title, "", 22, false, true, TextAlignmentOptions.Center);
 
         RuntimeUICards.Flexible(top);
@@ -195,7 +195,7 @@ public partial class MergeWorkshopPrototype
         for (int c = 0; c < MergeCatalog.ChainCount; c++)
         {
             var chain = (MergeChain)c;
-            var button = TrayButton(tray, IconFor(MergeCatalog.Id(chain, 1)), MergeCatalog.SourceName(chain), () => Supply(chain), out _supplyCounts[c]);
+            var button = TrayButton(tray, IconFor(MergeCatalog.Id(chain, 1)), SourceLabel(chain), () => Supply(chain), out _supplyCounts[c]);
             _supplyButtons[c] = button;
         }
         _storageButton = TrayButton(tray, null, "보관함", OpenStorage, out _storageText);
@@ -231,13 +231,16 @@ public partial class MergeWorkshopPrototype
     {
         if (_cells.Count == 0) return;
         var state = _workshop.State;
-        SetText(_goldText, $"{state.gold:N0}");
+        SetText(_goldText, $"{(_kingdom ? KingdomGold : state.gold):N0}");
         int mains = 0, mainsDone = 0;
-        foreach (var o in MergeOrders.All)
+        foreach (var o in _workshop.Orders)
             if (o.IsMain) { mains++; if (_workshop.IsCompleted(o)) mainsDone++; }
-        SetText(_progressText, state.finished ? "테스트 완료!" : $"왕국 발전 {mainsDone}/{mains}");
+        if (_kingdom)
+            SetText(_progressText, _workshop.MainOrder == null ? "준비할 발전을 다 했어요" : $"발전 준비 {mainsDone}/{mains} · 재료는 가방에서");
+        else
+            SetText(_progressText, state.finished ? "테스트 완료!" : $"왕국 발전 {mainsDone}/{mains}");
         for (int c = 0; c < MergeCatalog.ChainCount; c++)
-            SetText(_supplyCounts[c], "×" + state.stock[c]);
+            SetText(_supplyCounts[c], "×" + _workshop.Stock((MergeChain)c));
         SetText(_storageText, $"{state.storage.Count}/{state.storageCapacity}");
         if (_selected >= 0 && _workshop.At(_selected).IsEmpty) _selected = -1;
         RefreshCells();
@@ -315,6 +318,12 @@ public partial class MergeWorkshopPrototype
         if (progress.Count == 0)
         {
             var card = RuntimeUICards.Card(_ordersRow, true);
+            if (_kingdom)
+            {
+                RuntimeUICards.Text(card, "지금 할 주문이 없어요", 34, true, alignment: TextAlignmentOptions.Center);
+                RuntimeUICards.Text(card, "게시판에 새 부탁이 열리거나 왕국이 자라면 여기에 생겨요", 24, false, true, TextAlignmentOptions.Center);
+                return;
+            }
             RuntimeUICards.Text(card, "모든 주문을 끝냈어요!", 34, true, alignment: TextAlignmentOptions.Center);
             RuntimeUICards.Text(card, "메뉴 → 기록 보기에서 플레이 지표를 볼 수 있어요", 24, false, true, TextAlignmentOptions.Center);
             return;
@@ -375,9 +384,22 @@ public partial class MergeWorkshopPrototype
 
         // 보상 · 납품
         var foot = RuntimeUICards.Row(card, 6f, 60f);
-        RuntimeUICards.Icon(foot, _goldIcon, 34f).GetComponent<LayoutElement>().preferredWidth = 34f;
-        RuntimeUICards.Text(foot, "+" + order.RewardGold, 26, true);
-        RuntimeUICards.Flexible(foot);
+        string waived = order.IsKingdomLinked ? ConstructionCosts.WaivedText(order) : null;
+        if (waived != null)
+        {
+            // 발전 주문: 골드 대신 게시판 건설비가 줄어듦
+            var save = RuntimeUICards.Text(foot, $"건설비 {waived} 덜 써요", 22, true);
+            save.enableAutoSizing = true;
+            save.fontSizeMin = 16f;
+            save.fontSizeMax = 22f;
+            save.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+        }
+        else
+        {
+            RuntimeUICards.Icon(foot, _goldIcon, 34f).GetComponent<LayoutElement>().preferredWidth = 34f;
+            RuntimeUICards.Text(foot, "+" + order.RewardGold, 26, true);
+            RuntimeUICards.Flexible(foot);
+        }
         var deliver = RuntimeUICards.Button(foot, "납품", () => Deliver(p),
             p.DeliverableRaw ? RuntimeUIKit.ButtonKind.Primary : RuntimeUIKit.ButtonKind.Option, 120f, 60f, 26);
         if (!p.DeliverableRaw)
@@ -426,6 +448,12 @@ public partial class MergeWorkshopPrototype
         else if (w.IsBoardJammed())
         {
             hint = "보드가 막혔어요 — 보관함에 넣거나, 쓰지 않는 물품을 치워 보세요";
+        }
+        else if (_kingdom)
+        {
+            if (main == null) hint = "준비할 발전을 다 했어요 — 남은 부탁은 자유롭게 해요";
+            else if (w.MainOrderWaiting) hint = $"다음 발전 '{main.Title}'은(는) 게시판에 부탁이 열리면 준비할 수 있어요";
+            else hint = $"'{main.Title}' 재료를 준비하면 게시판에서 덜 써요";
         }
         else if (w.State.finished)
         {
@@ -576,6 +604,14 @@ public partial class MergeWorkshopPrototype
     {
         OpenWindow(WindowKind.Menu, "메뉴");
         var content = _window.Content;
+        if (_kingdom)
+        {
+            RuntimeUICards.Text(content, "재료는 가방에서 꺼내고, 되돌리면 가방으로 돌아가요. 주민 부탁은 골드를, 발전 주문은 게시판 건설비를 줄여 줘요.", 26, false, true);
+            RuntimeUICards.Button(content, "광장으로 돌아가기", () => { CloseWindow(); LeaveToPlaza(); }, RuntimeUIKit.ButtonKind.Primary, -1f, 100f, 32);
+            RuntimeUICards.Button(content, "물품 계보", () => OpenLineage(null), RuntimeUIKit.ButtonKind.Option, -1f, 100f, 32);
+            RuntimeUICards.Button(content, "기록 보기 (플레이 지표)", OpenStats, RuntimeUIKit.ButtonKind.Option, -1f, 100f, 32);
+            return;
+        }
         RuntimeUICards.Text(content, "작업장 머지 P0 테스트 씬이에요. 본 게임 저장 · 재화와 따로 저장돼요.", 26, false, true);
         RuntimeUICards.Button(content, "광장 보기 (완공한 것)", OpenPlaza, RuntimeUIKit.ButtonKind.Option, -1f, 100f, 32);
         RuntimeUICards.Button(content, "물품 계보", () => OpenLineage(null), RuntimeUIKit.ButtonKind.Option, -1f, 100f, 32);
@@ -615,7 +651,7 @@ public partial class MergeWorkshopPrototype
             return;
         }
         var shown = new List<MergeOrderDefinition>();
-        foreach (var order in MergeOrders.All)
+        foreach (var order in _workshop.Orders)
             if (!string.IsNullOrEmpty(order.ResultId) && builds.Contains(order.ResultId))
                 shown.Add(order);
         shown.Sort((a, b) => (b.ResultId == justBuilt).CompareTo(a.ResultId == justBuilt));
@@ -644,7 +680,7 @@ public partial class MergeWorkshopPrototype
         text.AppendLine($"첫 발전: {At(s.firstDevelopmentAt)}");
         text.AppendLine($"꺼내기 {s.supplies} · 합성 {s.merges} · 이동 {s.moves}");
         text.AppendLine($"납품 {s.deliveries} · 되돌리기 {s.returns} · 치우기 {s.discards}");
-        text.AppendLine($"테스트 꾸러미: {(_workshop.State.testBundleClaimed ? "받음" : "안 받음")}");
+        if (!_kingdom) text.AppendLine($"테스트 꾸러미: {(_workshop.State.testBundleClaimed ? "받음" : "안 받음")}");
         if (s.devFills > 0) text.AppendLine($"개발 채우기 {s.devFills}번 (지표에 섞임)");
         RuntimeUICards.Text(_window.Content, text.ToString(), 30, false);
         RuntimeUICards.Button(_window.Content, "기록 복사 (테스터 → 개발)", CopyReport, RuntimeUIKit.ButtonKind.Primary, -1f, 100f, 30);
@@ -721,13 +757,34 @@ public partial class MergeWorkshopPrototype
         var dim = RuntimeUIKit.CreateDim(_canvasRect, "Result");
         _resultPopup = dim;
         var panel = RuntimeUIKit.CreatePanel(dim, 800f);
-        RuntimeUIKit.CreateLabel(panel, order.Title + " 완성!", RuntimeUIKit.TitleFontSize, true);
+        RuntimeUIKit.CreateLabel(panel, order.Title + (_kingdom ? " 재료 준비!" : " 완성!"), RuntimeUIKit.TitleFontSize, true);
         var picture = RuntimeUIKit.CreateIcon(panel, ResultPicture(order.ResultId), 320f);
         picture.GetComponent<LayoutElement>().preferredHeight = 320f;
         RuntimeUIKit.CreateLabel(panel, order.ResultText, 32);
+        var buttons = RuntimeUIKit.CreateRow(panel, RuntimeUIKit.ButtonHeight);
+        if (_kingdom)
+        {
+            RuntimeUIKit.CreateLabel(panel, $"게시판에서 지을 때 {ConstructionCosts.WaivedText(order)}을(를) 덜 써요", 28);
+            buttons.SetAsLastSibling();
+            RuntimeUIKit.CreateButton(buttons, "광장으로", () =>
+            {
+                Destroy(dim.gameObject);
+                _resultPopup = null;
+                _pendingResults.Clear();
+                LeaveToPlaza();
+            }, RuntimeUIKit.ButtonKind.Secondary, -1f, true);
+            RuntimeUIKit.CreateButton(buttons, "좋아요", () =>
+            {
+                Destroy(dim.gameObject);
+                _resultPopup = null;
+                ShowNextResult();
+            }, RuntimeUIKit.ButtonKind.Primary, -1f, true);
+            StartCoroutine(Punch(panel, 1.06f));
+            return;
+        }
         string grant = GrantText(order.StockGrant);
         RuntimeUIKit.CreateLabel(panel, $"+{order.RewardGold} 골드" + (grant != null ? "\n" + grant : ""), 28);
-        var buttons = RuntimeUIKit.CreateRow(panel, RuntimeUIKit.ButtonHeight);
+        buttons.SetAsLastSibling();
         RuntimeUIKit.CreateButton(buttons, "광장에서 보기", () =>
         {
             Destroy(dim.gameObject);
@@ -780,6 +837,9 @@ public partial class MergeWorkshopPrototype
         var all = new StringBuilder("0123456789,./+-×*%:·…→()[]!?~—' 작업장테스트메뉴골드왕국발전완료다음안내마무리주민부탁미루기납품보관잠금풀기되돌리기치우기함단계칸계보찾은지금새로생김광장에서보기좋아요기록복사개발채우기쓸물품이에요합치면모자라요그만두기");
         foreach (var item in MergeCatalog.All) all.Append(item.Name).Append(MergeCatalog.ChainName(item.Chain));
         foreach (var order in MergeOrders.All) all.Append(order.Title).Append(order.Line).Append(order.ResultText);
+        foreach (var order in MergeKingdomOrders.Definitions) all.Append(order.Title).Append(order.Line).Append(order.ResultText);
+        all.Append("재료준비건설비덜써요게시판광장으로돌아가기가방조개구리목재돌줍거나시설받아캐할주문없어요열리거나왕국자라면생겨요은는");
+        for (int c = 0; c < MergeCatalog.ChainCount; c++) all.Append(SourceLabel((MergeChain)c));
         if (_residents != null)
             foreach (var otter in _residents)
                 if (otter != null) all.Append(otter.DisplayName);
