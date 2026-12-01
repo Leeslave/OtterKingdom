@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 /// <summary>
 /// 본 게임 작업장(P1) 켜기 스위치. 기본은 꺼짐 — 꺼져 있으면 광장에 작업장 입구가 안 보이고 본 게임은 그대로다.
@@ -9,6 +10,11 @@ using UnityEngine;
 public static class MergeWorkshopFeature
 {
     public const string PrefKey = "MergeWorkshop.InGame";
+    /// <summary>본 게임 씬 복사본 폴더 (에디터 실험용). 여기 광장에서는 스위치 없이 작업장이 광장 위 창으로 열린다</summary>
+    public const string PrototypeFolder = "Assets/Scenes/Prototype/";
+
+    public static bool IsPrototypeScene(Scene scene) =>
+        !string.IsNullOrEmpty(scene.path) && scene.path.StartsWith(PrototypeFolder);
 
     public static bool Enabled
     {
