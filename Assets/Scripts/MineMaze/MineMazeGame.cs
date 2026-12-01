@@ -904,13 +904,13 @@ public class MineMazeGame : MonoBehaviour
             _model = new MineMazeModel(_config, new MineMazeSave(), new System.Random(), DateTime.UtcNow);
             Save();
             _resetting = true;
-            SceneManager.LoadScene(SceneManager.GetActiveScene().name);
+            PrototypeScenes.Load(SceneManager.GetActiveScene().name);
             return;
         }
         _resetting = true;
         if (File.Exists(SavePath))
             File.Delete(SavePath);
-        SceneManager.LoadScene(SceneManager.GetActiveScene().name);
+        PrototypeScenes.Load(SceneManager.GetActiveScene().name);
     }
 
     #endregion

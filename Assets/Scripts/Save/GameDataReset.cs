@@ -12,6 +12,7 @@ public static class GameDataReset
 {
     private const string SnapshotTag = "player-reset";
     private const int FirstSceneIndex = 0;
+    private const string FirstSceneName = "Title";
 
     public static bool IsResetting { get; private set; }
 
@@ -41,7 +42,8 @@ public static class GameDataReset
         }
 
         SceneManager.sceneLoaded += HandleFirstSceneLoaded;
-        SceneManager.LoadScene(FirstSceneIndex);
+        if (PrototypeScenes.PathFor(FirstSceneName) != null) PrototypeScenes.Load(FirstSceneName);
+        else SceneManager.LoadScene(FirstSceneIndex);
     }
 
     private static void HandleFirstSceneLoaded(Scene scene, LoadSceneMode mode)

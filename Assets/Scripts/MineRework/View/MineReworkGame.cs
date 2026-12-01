@@ -597,7 +597,7 @@ public class MineReworkGame : MonoBehaviour
         _resetting = true;
         if (File.Exists(SavePath))
             File.Delete(SavePath);
-        SceneManager.LoadScene(SceneManager.GetActiveScene().name);
+        PrototypeScenes.Load(SceneManager.GetActiveScene().name);
     }
 
     #endregion

@@ -10,11 +10,8 @@ using UnityEngine.SceneManagement;
 public static class MergeWorkshopFeature
 {
     public const string PrefKey = "MergeWorkshop.InGame";
-    /// <summary>본 게임 씬 복사본 폴더 (에디터 실험용). 여기 광장에서는 스위치 없이 작업장이 광장 위 창으로 열린다</summary>
-    public const string PrototypeFolder = "Assets/Scenes/Prototype/";
-
-    public static bool IsPrototypeScene(Scene scene) =>
-        !string.IsNullOrEmpty(scene.path) && scene.path.StartsWith(PrototypeFolder);
+    /// <summary>v2 씬(PrototypeScenes.Folder)인가. v2 광장에서는 스위치 없이 작업장이 광장 위 창으로 열린다</summary>
+    public static bool IsPrototypeScene(Scene scene) => PrototypeScenes.IsPrototype(scene);
 
     public static bool Enabled
     {

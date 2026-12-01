@@ -5,7 +5,7 @@ using UnityEngine.SceneManagement;
 /// 광장의 "작업장" 버튼 (기획서 10 P1). 작업장 스위치(MergeWorkshopFeature)가 켜져 있고, 첫 집(house_1)을 지은 뒤에만 보인다.
 /// 누르면 작업장 장소(Resources/MergeWorkshopZone → 씬 MergeWorkshop)로 간다.
 /// 광장 씬은 손대지 않고 광장이 열릴 때 여기서 만든다 (광산의 오래된 갱도 입구와 같은 방식).
-/// 복사본 광장(Assets/Scenes/Prototype/Plaza)에서는 스위치 없이 보이고, 씬을 바꾸지 않고 작업장 씬을 광장 위에 겹쳐 연다 (닫으면 그대로 광장).
+/// v2 광장(Assets/Scenes/Prototype/Plaza)에서는 스위치 없이 보이고, 씬을 바꾸지 않고 작업장 씬을 광장 위에 겹쳐 연다 (닫으면 그대로 광장).
 /// </summary>
 public class MergeWorkshopEntrance : MonoBehaviour
 {
@@ -48,8 +48,11 @@ public class MergeWorkshopEntrance : MonoBehaviour
         bool overlay = MergeWorkshopFeature.IsPrototypeScene(scene);
         if (!overlay && !MergeWorkshopFeature.Enabled)
             return;
-        if (!Application.CanStreamedLevelBeLoaded(MergeWorkshopPrototype.KingdomSceneName))
+        if (!CanLoadWorkshop(overlay))
+        {
+            if (overlay) Debug.LogWarning($"[작업장] 작업장 씬({WorkshopScenePath})을 열 수 없어 버튼을 만들지 않아요");
             return;
+        }
         var zone = Resources.Load<ZoneDefinition>(MergeWorkshopPrototype.ZoneResourcePath);
         if (zone == null && !overlay)
             return;
@@ -59,6 +62,28 @@ public class MergeWorkshopEntrance : MonoBehaviour
         var go = new GameObject("MergeWorkshopEntrance");
         SceneManager.MoveGameObjectToScene(go, scene);
         go.AddComponent<MergeWorkshopEntrance>().Setup(zone, overlay);
+        if (overlay) Debug.Log($"[작업장] v2 광장에 버튼 준비 ({scene.path}) — 첫 집({RequiredDevelopment})을 지으면 보여요");
+    }
+
+    private const string WorkshopScenePath = "Assets/Scenes/" + MergeWorkshopPrototype.KingdomSceneName + ".unity";
+
+    // 에디터의 v2 광장에서는 빌드 목록과 상관없이 경로로 엶 (빌드는 빌드 목록에 있어야 함)
+    private static bool CanLoadWorkshop(bool overlay)
+    {
+#if UNITY_EDITOR
+        if (overlay) return System.IO.File.Exists(WorkshopScenePath);
+#endif
+        return Application.CanStreamedLevelBeLoaded(MergeWorkshopPrototype.KingdomSceneName);
+    }
+
+    private static void LoadWorkshopOverlay()
+    {
+#if UNITY_EDITOR
+        UnityEditor.SceneManagement.EditorSceneManager.LoadSceneAsyncInPlayMode(WorkshopScenePath,
+            new LoadSceneParameters(LoadSceneMode.Additive));
+#else
+        SceneManager.LoadSceneAsync(MergeWorkshopPrototype.KingdomSceneName, LoadSceneMode.Additive);
+#endif
     }
 
     private void Setup(ZoneDefinition zone, bool overlay)
@@ -81,6 +106,7 @@ public class MergeWorkshopEntrance : MonoBehaviour
 
     private void SetShown(bool shown)
     {
+        if (_overlay && shown && !_shown) Debug.Log("[작업장] 작업장 버튼 보임 (오른쪽 아래)");
         _shown = shown;
         if (_canvas != null) _canvas.gameObject.SetActive(shown);
     }
@@ -111,7 +137,7 @@ public class MergeWorkshopEntrance : MonoBehaviour
             _overlayRequested = true;
             OverlayOpen = true;
             SetShown(false);
-            SceneManager.LoadSceneAsync(MergeWorkshopPrototype.KingdomSceneName, LoadSceneMode.Additive);
+            LoadWorkshopOverlay();
             return;
         }
         var navigator = FindAnyObjectByType<SceneNavigator>();

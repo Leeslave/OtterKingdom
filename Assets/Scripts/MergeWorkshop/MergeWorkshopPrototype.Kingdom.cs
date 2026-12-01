@@ -7,7 +7,7 @@ using UnityEngine.SceneManagement;
 /// 재료는 가방, 주민 부탁 보상은 진짜 골드, 발전 주문은 게시판 건설비를 미리 준비 (정착 플래그 → ConstructionCosts),
 /// 작업장 상태는 본 세이브(SaveData.mergeWorkshop)에 가방 · 골드 · 정착과 함께 한 번에 저장 (광산 미로와 같은 방식).
 /// 씬만 따로 열면(전역 UI 없음) 지금까지처럼 P0 테스트 씬.
-/// 겹쳐 열기(복사본 광장 실험): 광장 위에 이 씬을 더해 열고, 작업장 상태는 GameManager가 들고 있는 저장 객체와 같은 것을 씀
+/// 겹쳐 열기(v2 광장 실험): 광장 위에 이 씬을 더해 열고, 작업장 상태는 GameManager가 들고 있는 저장 객체와 같은 것을 씀
 /// (GameManager.MergeWorkshopState — GameManager가 저장할 때 작업장도 같이 저장됨). 닫으면 이 씬만 내린다.
 /// </summary>
 public partial class MergeWorkshopPrototype

@@ -52,7 +52,7 @@ public class SceneNavigator : MonoBehaviour
         try { BeforeLeave?.Invoke(); }
         catch (Exception e) { Debug.LogException(e); }
 
-        var loading = SceneManager.LoadSceneAsync(zone.SceneName);
+        var loading = PrototypeScenes.LoadAsync(zone.SceneName);
         while (!loading.isDone)
             yield return null;
 

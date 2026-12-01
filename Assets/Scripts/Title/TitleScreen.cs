@@ -53,6 +53,6 @@ public class TitleScreen : MonoBehaviour, IPointerClickHandler
         if (_touchText != null) _touchText.alpha = 1f;
 
         if (_fader != null) yield return _fader.FadeOut();
-        SceneManager.LoadScene(_nextScene);
+        PrototypeScenes.Load(_nextScene);
     }
 }
